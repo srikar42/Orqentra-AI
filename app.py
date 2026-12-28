@@ -44,7 +44,27 @@ ss.setdefault(
     "stats", dict(queries=0, agents=0, tools=0, documents=0, seconds=0.0, warnings=0)
 )
 stats = ss.stats
-key = setting("GOOGLE_API_KEY").strip() or setting("GEMINI_API_KEY").strip()
+def local_key() -> str:
+    """Keep local .env support. With Cloud secrets, default to visitor keys only."""
+    try:
+        has_settings = bool(st.secrets.to_dict())
+    except FileNotFoundError:
+        has_settings = False
+    default = "true" if has_settings else "false"
+    if setting("ORQENTRA_VISITOR_KEYS_ONLY", default).strip().lower() != "false":
+        return ""
+    return setting("GOOGLE_API_KEY").strip() or setting("GEMINI_API_KEY").strip()
+
+
+def remove_key() -> None:
+    """Forget the session credential and cancel any outstanding review."""
+    ss.pop("visitor_key", None)
+    ss.pop("gemini_enabled", None)
+    ss.pending = None
+
+
+host_key = local_key()
+key = ss.get("visitor_key", "") or host_key
 theme()
 
 
@@ -57,6 +77,8 @@ def switch(i: int):
 
 def choose(q: str, demo=""):
     try:
+        if key and key in q:
+            raise Notice("Keep your Gemini key out of chat. Use Model & tools instead.")
         ss.pending = (check(q), demo)
     except Notice as e:
         stats["warnings"] += 1
@@ -103,16 +125,39 @@ with st.sidebar:
         key=f"files{ss.revision}",
         help="Up to 4 files, 10 MB each and 15 MB total. Reattach after switching chats.",
     )
-    with st.expander("Model & tools", icon=":material/tune:"):
-        online = st.toggle("Use Gemini", value=bool(key), disabled=not key)
+    with st.expander("Model & tools", icon=":material/tune:", expanded=not host_key):
+        if not host_key:
+            if ss.get("visitor_key"):
+                st.caption("Your Gemini key is active for this session.")
+                st.button("Remove key", on_click=remove_key, width="stretch")
+            else:
+                st.caption(
+                    "Optional. Use your own Gemini quota for AI features. "
+                    "The app server receives your key and uses it to call Google. "
+                    "Only enter a key if you trust this deployment."
+                )
+                with st.form("connect_gemini", clear_on_submit=True):
+                    entered = st.text_input(
+                        "Gemini API key", type="password", autocomplete="off",
+                        placeholder="Paste your key here", max_chars=256,
+                    ).strip()
+                    if st.form_submit_button("Use my key", type="primary", width="stretch"):
+                        if not re.fullmatch(r"[A-Za-z0-9_.-]{20,256}", entered):
+                            st.warning("Paste only the key, without quotes or GOOGLE_API_KEY=.")
+                        else:
+                            ss.visitor_key = entered
+                            ss.pending = None
+                            ss.pop("gemini_enabled", None)
+                            st.rerun()
+                st.link_button("Get a Gemini API key", "https://aistudio.google.com/apikey")
+        online = st.toggle(
+            "Use Gemini", value=bool(key), disabled=not key, key="gemini_enabled"
+        )
         model = st.text_input(
             "Gemini model", setting("GEMINI_MODEL", DEFAULT) or DEFAULT
-        ).strip()
+        ).strip().removeprefix("GEMINI_MODEL=").strip()
         if not key:
-            st.info(
-                "Add GOOGLE_API_KEY to .env or Streamlit secrets and restart. You can still use local tools."
-            )
-            st.link_button("Get a Gemini API key", "https://aistudio.google.com/apikey")
+            st.caption("Tools only. Try Analyze sales without a key.")
         elif online:
             st.caption(
                 "Test Gemini sends a short fixed prompt to Google and uses API quota."
@@ -126,11 +171,11 @@ with st.sidebar:
         else:
             st.caption("Tools only · statistics, retrieval and NLP without generation.")
         local = st.toggle("Run tools locally without MCP", value=True)
-        ts = setting("LANGSMITH_API_KEY")
+        ts = "" if ss.get("visitor_key") else setting("LANGSMITH_API_KEY")
         tracing = st.checkbox(
             "Share trace metadata with LangSmith",
             disabled=not ts or setting("LANGSMITH_TRACING").lower() != "true",
-        )
+        ) and bool(ts)
         if online:
             st.caption("Short text requests go directly to Gemini with recent ordinary chat. API charges may apply.")
     with st.expander("Document retrieval", icon=":material/manage_search:"):
