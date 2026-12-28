@@ -3,8 +3,8 @@
 **A multimodal assistant for documents, datasets, images, recordings and code**\
 Built by **Emmadi Srikar** · Python 3.12 · Streamlit · LangGraph · MCP
 
-Repository — _Add GitHub URL after publishing_\
-Live app — _Add Streamlit Community Cloud URL after deployment_\
+Repository — 
+Live app — _https://orqentra-ai-bdj6zzgmz9ssdhbptzfdhw.streamlit.app/
 ![Orqentra AI workspace](docs/workspace.png)
 
 [Interview guide and résumé entry](PORTFOLIO.md) · [Verification guide](VERIFICATION.md)
