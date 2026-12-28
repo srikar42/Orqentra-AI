@@ -44,6 +44,20 @@ ss.setdefault(
     "stats", dict(queries=0, agents=0, tools=0, documents=0, seconds=0.0, warnings=0)
 )
 stats = ss.stats
+
+
+def demo_key() -> str:
+    """Use only the dedicated, explicitly enabled Streamlit demo credential."""
+    try:
+        config = st.secrets.get("demo", {})
+    except FileNotFoundError:
+        return ""
+    if not hasattr(config, "get") or config.get("enabled") is not True:
+        return ""
+    value = config.get("api_key", "")
+    return value.strip() if isinstance(value, str) else ""
+
+
 def local_key() -> str:
     """Keep local .env support. With Cloud secrets, default to visitor keys only."""
     try:
@@ -63,8 +77,11 @@ def remove_key() -> None:
     ss.pending = None
 
 
-host_key = local_key()
-key = ss.get("visitor_key", "") or host_key
+shared_key = demo_key()
+host_key = "" if shared_key else local_key()
+visitor = ss.get("visitor_key", "")
+using_demo = bool(shared_key and not visitor)
+key = visitor or shared_key or host_key
 theme()
 
 
@@ -125,9 +142,11 @@ with st.sidebar:
         key=f"files{ss.revision}",
         help="Up to 4 files, 10 MB each and 15 MB total. Reattach after switching chats.",
     )
-    with st.expander("Model & tools", icon=":material/tune:", expanded=not host_key):
+    with st.expander("Model & tools", icon=":material/tune:", expanded=not (host_key or shared_key)):
+        if using_demo:
+            st.caption("Public demo · No key needed. Use your own key for audio or live search.")
         if not host_key:
-            if ss.get("visitor_key"):
+            if visitor:
                 st.caption("Your Gemini key is active for this session.")
                 st.button("Remove key", on_click=remove_key, width="stretch")
             else:
@@ -153,12 +172,18 @@ with st.sidebar:
         online = st.toggle(
             "Use Gemini", value=bool(key), disabled=not key, key="gemini_enabled"
         )
-        model = st.text_input(
-            "Gemini model", setting("GEMINI_MODEL", DEFAULT) or DEFAULT
-        ).strip().removeprefix("GEMINI_MODEL=").strip()
+        configured_model = setting("GEMINI_MODEL", DEFAULT) or DEFAULT
+        if using_demo:
+            # Never accept a browser-supplied model ID for the shared account.
+            model = configured_model.strip().removeprefix("GEMINI_MODEL=").strip()
+            st.caption(f"Demo model · {model}")
+        else:
+            model = st.text_input(
+                "Gemini model", configured_model
+            ).strip().removeprefix("GEMINI_MODEL=").strip()
         if not key:
             st.caption("Tools only. Try Analyze sales without a key.")
-        elif online:
+        elif online and not using_demo:
             st.caption(
                 "Test Gemini sends a short fixed prompt to Google and uses API quota."
             )
@@ -168,15 +193,15 @@ with st.sidebar:
                         st.success(asyncio.run(check_gemini(key, model)))
                 except Notice as exc:
                     st.warning(str(exc))
-        else:
+        elif not online:
             st.caption("Tools only · statistics, retrieval and NLP without generation.")
         local = st.toggle("Run tools locally without MCP", value=True)
-        ts = "" if ss.get("visitor_key") else setting("LANGSMITH_API_KEY")
+        ts = "" if visitor or using_demo else setting("LANGSMITH_API_KEY")
         tracing = st.checkbox(
             "Share trace metadata with LangSmith",
             disabled=not ts or setting("LANGSMITH_TRACING").lower() != "true",
         ) and bool(ts)
-        if online:
+        if online and not using_demo:
             st.caption("Short text requests go directly to Gemini with recent ordinary chat. API charges may apply.")
     with st.expander("Document retrieval", icon=":material/manage_search:"):
         semantic = st.toggle(
@@ -214,7 +239,8 @@ with st.sidebar:
 thread = ss.threads[ss.active]
 left, right = st.columns([4, 1.4], vertical_alignment="center")
 with left:
-    status_line(model if online else "Tools only", local, mode)
+    label = f"Public demo · {model}" if using_demo else model
+    status_line(label if online else "Tools only", local, mode)
 with right.popover("Session activity", icon=":material/monitoring:", width="stretch"):
     for name, value in [
         ("Queries", stats["queries"]),
@@ -270,6 +296,8 @@ def render(turn: dict, index: int):
 
 if not thread and not ss.pending:
     hero()
+    if using_demo and online:
+        st.caption("Try Gemini without a key. Google processes your prompts and selected content. Use sample files and avoid personal information.")
     with st.container():
         if question := st.chat_input(
             "Ask Orqentra anything…", max_chars=6000, key="welcome_input"
@@ -344,6 +372,10 @@ if items:
 
 if ss.pending:
     q, demo = ss.pending
+    demo_restricted = using_demo and online and (
+        mode == "audio" or wants_search(q, mode)
+        or any(KINDS.get(n.rsplit(".", 1)[-1].lower()) == "audio" for n, _ in items)
+    )
     # Only allow a single bounded text specialist without a review.
     direct_mode = mode
     if mode == "auto":
@@ -358,6 +390,7 @@ if ss.pending:
             direct_mode = "chat"
     automatic = (
         direct_mode in ("chat", "coding", "nlp")
+        and not demo_restricted
         and not (items or demo or tracing or urls(q) or wants_search(q, mode))
         and len(q) <= 1200
         and not re.search(
@@ -368,7 +401,10 @@ if ss.pending:
         )
     )
     confirmed = False
-    if not automatic:
+    if demo_restricted:
+        ss.pending = None
+        st.info("For audio or live search, open Model & tools, add your own Gemini key and resubmit. The public demo can still analyze an article from a public HTTPS link.")
+    elif not automatic:
         with st.container(border=True, key="review"):
             st.subheader("Review this request")
             st.text(q)
@@ -424,6 +460,10 @@ if ss.pending:
                 )
             )
         draft.empty()
+        if using_demo and online and turn["status"] == "Stopped":
+            turn["warnings"].append(
+                "You can turn off Use Gemini in Model & tools to try local analytics, or add your own key."
+            )
         turn["ordinary_text"] = automatic
         thread.append(turn)
         del thread[:-12]
