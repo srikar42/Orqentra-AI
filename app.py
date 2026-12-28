@@ -1,0 +1,397 @@
+"""Streamlit UI. Keep per-user state here, never in global caches."""
+
+import asyncio
+from html import escape
+import re
+from agents import supervisor
+from agents.supervisor import urls
+import io
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import streamlit as st
+from dotenv import load_dotenv
+
+from mcp_tools.files import KINDS
+from safety.checks import check, clean
+from services.model import DEFAULT, Notice, check_gemini
+from services.runtime import execute, stage
+
+from ui.design import brand, hero, status_line, theme
+
+wants_search = getattr(supervisor, "wants_search", lambda question, mode: False)
+
+base = Path(__file__).resolve().parent
+logo = str(base / "ui" / "mark.png")
+st.set_page_config(page_title="Orqentra AI", page_icon=logo, layout="wide")
+load_dotenv()
+
+
+def setting(name: str, default: str = "") -> str:
+    try:
+        return str(st.secrets.get(name, os.getenv(name, default)))
+    except FileNotFoundError:
+        return os.getenv(name, default)
+
+
+ss = st.session_state
+ss.setdefault("threads", {0: []})
+ss.setdefault("active", 0)
+ss.setdefault("pending", None)
+ss.setdefault("revision", 0)
+ss.setdefault(
+    "stats", dict(queries=0, agents=0, tools=0, documents=0, seconds=0.0, warnings=0)
+)
+stats = ss.stats
+key = setting("GOOGLE_API_KEY").strip() or setting("GEMINI_API_KEY").strip()
+theme()
+
+
+def switch(i: int):
+    ss.active = i
+    ss.pending = None
+    ss.revision += 1
+    st.rerun()
+
+
+def choose(q: str, demo=""):
+    try:
+        ss.pending = (check(q), demo)
+    except Notice as e:
+        stats["warnings"] += 1
+        st.warning(str(e))
+        return
+    st.rerun()
+
+
+with st.sidebar:
+    brand()
+    if st.button("New chat", icon=":material/add:", type="primary", width="stretch"):
+        i = max(ss.threads) + 1
+        ss.threads[i] = []
+        if len(ss.threads) > 6:
+            del ss.threads[min(ss.threads)]
+        switch(i)
+    st.html('<div class="section-title">Workspace</div>')
+    mode = st.selectbox(
+        "Agent",
+        [
+            "auto",
+            "chat",
+            "documents",
+            "vision",
+            "data",
+            "nlp",
+            "audio",
+            "web",
+            "coding",
+            "report",
+        ],
+        format_func=lambda a: dict(
+            auto="Automatic routing",
+            data="Data analytics",
+            documents="Document Q&A",
+            web="Web research",
+            nlp="NLP",
+        ).get(a, a.title()),
+    )
+    uploads = st.file_uploader(
+        "Add context",
+        type=list(KINDS),
+        accept_multiple_files=True,
+        key=f"files{ss.revision}",
+        help="Up to 4 files, 10 MB each and 15 MB total. Reattach after switching chats.",
+    )
+    with st.expander("Model & tools", icon=":material/tune:"):
+        online = st.toggle("Use Gemini", value=bool(key), disabled=not key)
+        model = st.text_input(
+            "Gemini model", setting("GEMINI_MODEL", DEFAULT) or DEFAULT
+        ).strip()
+        if not key:
+            st.info(
+                "Add GOOGLE_API_KEY to .env or Streamlit secrets and restart. You can still use local tools."
+            )
+            st.link_button("Get a Gemini API key", "https://aistudio.google.com/apikey")
+        elif online:
+            st.caption(
+                "Test Gemini sends a short fixed prompt to Google and uses API quota."
+            )
+            if st.button("Test Gemini", width="stretch", disabled=not model):
+                try:
+                    with st.spinner("Checking generation…"):
+                        st.success(asyncio.run(check_gemini(key, model)))
+                except Notice as exc:
+                    st.warning(str(exc))
+        else:
+            st.caption("Tools only · statistics, retrieval and NLP without generation.")
+        local = st.toggle("Run tools locally without MCP", value=True)
+        ts = setting("LANGSMITH_API_KEY")
+        tracing = st.checkbox(
+            "Share trace metadata with LangSmith",
+            disabled=not ts or setting("LANGSMITH_TRACING").lower() != "true",
+        )
+        if online:
+            st.caption("Short text requests go directly to Gemini with recent ordinary chat. API charges may apply.")
+    with st.expander("Document retrieval", icon=":material/manage_search:"):
+        semantic = st.toggle(
+            "MiniLM semantic search",
+            True,
+            help="Downloads CPU model weights on first use. Turn off for TF-IDF.",
+        )
+        size = st.slider("Chunk characters", 400, 1500, 800, 100)
+        overlap = st.slider("Overlap", 0, 150, 100, 10)
+        k = st.slider("Top results", 1, 12, 5)
+    st.html('<div class="section-title">Recent chats</div>')
+    for i, thread in reversed(ss.threads.items()):
+        label = thread[0]["question"][:30] if thread else "New conversation"
+        if st.button(
+            label,
+            key=f"chat{i}",
+            icon=":material/chat_bubble_outline:",
+            width="stretch",
+            disabled=i == ss.active,
+        ):
+            switch(i)
+    if st.button(
+        "Clear conversation", icon=":material/delete_outline:", width="stretch"
+    ):
+        ss.threads[ss.active] = []
+        switch(ss.active)
+    with st.expander("About Orqentra"):
+        st.write(
+            "Built by Emmadi Srikar. LangGraph routes tasks to nine specialists. Web research reads public HTTPS links and uses Gemini with Google Search for live news."
+        )
+        st.caption(
+            "Six recent chats, 12 turns each. Files are temporary. Remove sensitive data before upload. Generated code is never executed."
+        )
+
+thread = ss.threads[ss.active]
+left, right = st.columns([4, 1.4], vertical_alignment="center")
+with left:
+    status_line(model if online else "Tools only", local, mode)
+with right.popover("Session activity", icon=":material/monitoring:", width="stretch"):
+    for name, value in [
+        ("Queries", stats["queries"]),
+        ("Agents", stats["agents"]),
+        ("Tool calls", stats["tools"]),
+        ("Documents", stats["documents"]),
+        ("Avg time", f"{stats['seconds'] / max(stats['queries'], 1):.1f}s"),
+        ("Warnings", stats["warnings"]),
+    ]:
+        st.markdown(f"**{name}** · {value}")
+
+
+def render(turn: dict, index: int):
+    with st.chat_message("user"):
+        st.text(turn["question"])
+    with st.chat_message("assistant", avatar=logo):
+        for warning in turn["warnings"]:
+            st.warning(warning)
+        for j, fig in enumerate(turn["charts"]):
+            st.plotly_chart(fig, key=f"plot{ss.active}-{index}-{j}", width="stretch")
+        st.markdown(turn["answer"])
+        if turn.get("suggestions"):
+            # Keep provider markup in a separate sandbox without scripts or same-origin access.
+            content = (
+                """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><base target="_blank">"""
+                + turn["suggestions"]
+            )
+            st.iframe(
+                f'<iframe title="Google Search suggestions" sandbox="allow-popups allow-popups-to-escape-sandbox" style="width:100%;height:120px;border:0" srcdoc="{escape(content, quote=True)}"></iframe>',
+                height=135,
+            )
+        for j, (name, content) in enumerate(turn["downloads"].items()):
+            if name.endswith(".png"):
+                st.image(content)
+            st.download_button(
+                name,
+                content,
+                file_name=name,
+                key=f"dl{ss.active}-{index}-{j}",
+                on_click="ignore",
+                icon=":material/download:",
+            )
+        if turn["sources"]:
+            with st.expander("Source excerpts"):
+                for label, t in turn["sources"]:
+                    st.text(label)
+                    st.text(t[:1200])
+        with st.expander(f"Execution  ·  {turn['status']}  ·  {turn['seconds']}s"):
+            st.text("Intent • " + turn["intent"])
+            for event in turn["events"]:
+                st.text(event)
+
+
+if not thread and not ss.pending:
+    hero()
+    with st.container():
+        if question := st.chat_input(
+            "Ask Orqentra anything…", max_chars=6000, key="welcome_input"
+        ):
+            choose(question)
+    st.html('<div class="samples">Try a sample</div>')
+    for col, (label, icon, q, demo) in zip(
+        st.columns(3),
+        [
+            (
+                "Analyze sales",
+                "monitoring",
+                "Analyze this dataset, create bar and line charts and generate a business report.",
+                "sales.csv",
+            ),
+            (
+                "Compare plans",
+                "difference",
+                "Compare the launch dates and budgets in both documents.",
+                "pilot.txt,update.pdf",
+            ),
+            (
+                "Explore sentiment",
+                "forum",
+                "Analyze sentiment and keywords: The dashboard looks great but the export is frustrating.",
+                "",
+            ),
+        ],
+    ):
+        if col.button(
+            label, key=f"demo_{icon}", icon=f":material/{icon}:", width="stretch"
+        ):
+            choose(q, demo)
+    if not online:
+        st.caption(
+            "Local tools are ready. Open Model & tools in the sidebar to enable Gemini with a Google API key."
+        )
+for i, turn in enumerate(thread):
+    render(turn, i)
+
+items = [(f.name, f.getvalue()) for f in uploads]
+if ss.pending and ss.pending[1]:
+    items = [
+        (n, (base / "sample_data" / n).read_bytes()) for n in ss.pending[1].split(",")
+    ]
+if items:
+    with st.expander("Attachments · " + str(len(items)), expanded=True):
+        try:
+            with TemporaryDirectory() as tmp:
+                types = stage(Path(tmp), items)
+                for name, b in items:
+                    st.text(f"{name}  ·  {len(b) / 1000:.1f} KB")
+                    if types[name] == "vision":
+                        st.image(b, width=220)
+                    elif types[name] == "audio":
+                        st.audio(b, format="audio/" + name.split(".")[-1])
+                    elif types[name] == "data":
+                        import pandas as pd
+
+                        read = (
+                            pd.read_csv
+                            if name.lower().endswith(".csv")
+                            else pd.read_excel
+                        )
+                        st.dataframe(read(io.BytesIO(b), nrows=5), hide_index=True)
+                    elif name.lower().endswith(".txt"):
+                        st.text(clean(b.decode("utf-8-sig")[:350]))
+        except Exception:
+            st.warning(
+                "Cannot preview. Check upload size, file type, encoding and name."
+            )
+
+if ss.pending:
+    q, demo = ss.pending
+    # Only allow a single bounded text specialist without a review.
+    direct_mode = mode
+    if mode == "auto":
+        if re.search(r"\b(?:code|coding|debug|sql|programming|scripts?|python function)\b", q, re.I):
+            direct_mode = "coding"
+        elif ":" in q and re.search(
+            r"\b(?:sentiment|keywords?|similarity|tokenization|entities|nlp|word frequency)\b",
+            q.partition(":")[0], re.I
+        ):
+            direct_mode = "nlp"
+        else:
+            direct_mode = "chat"
+    automatic = (
+        direct_mode in ("chat", "coding", "nlp")
+        and not (items or demo or tracing or urls(q) or wants_search(q, mode))
+        and len(q) <= 1200
+        and not re.search(
+            r"\b(?:https?://|www\.|reports?\b|passwords?\b|private\b|sensitive\b|"
+            r"confidential\b|passport\b|aadhaar\b|bank\b|payment\b|credentials?\b|"
+            r"medical\b|phone\b|home address\b|api key\b|secret\b|social security\b)"
+            r"|(?:\d[ -]?){10,}", q, re.I
+        )
+    )
+    confirmed = False
+    if not automatic:
+        with st.container(border=True, key="review"):
+            st.subheader("Review this request")
+            st.text(q)
+            st.caption(
+                "Google Gemini may receive the question, recent chat, uploaded content and tool results. API usage can cost money. Avoid sensitive data."
+                if online
+                else "Tools only. MiniLM may download weights. URL tasks contact the supplied websites."
+            )
+            if online:
+                if wants_search(q, mode):
+                    st.warning(
+                        "This request may use Google Search through Gemini. Search may incur additional charges. Remove attachments for live search."
+                    )
+                else:
+                    st.caption("Website tasks contact the supplied URLs directly.")
+            if tracing:
+                st.warning("LangSmith trace metadata sharing enabled.")
+            if demo:
+                st.caption("Sample inputs replace attachments for this turn.")
+            a, b = st.columns(2)
+            if b.button("Cancel", width="stretch"):
+                ss.pending = None
+                st.rerun()
+            confirmed = a.button(
+                "Confirm & run",
+                type="primary",
+                width="stretch",
+                disabled=online and (not key or not model),
+            )
+    if automatic or confirmed:
+        ss.pending = None
+        history = "\n".join(
+            "User: " + t["question"] + "\nAssistant: " + t["answer"]
+            for t in thread[-4:]
+            if t["status"] == "Completed" and (not automatic or t.get("ordinary_text", False))
+        )[-6000:]
+        draft = st.empty()
+        with st.spinner("Running workflow…", show_time=True):
+            turn = asyncio.run(
+                execute(
+                    q,
+                    items,
+                    approved=True,
+                    mode=direct_mode if automatic else mode,
+                    history=history,
+                    key=key if online else "",
+                    model=model,
+                    rag=dict(size=size, overlap=overlap, k=k, semantic=semantic),
+                    local=local,
+                    stream=lambda text: draft.text(clean(text)),
+                    trace_key=ts if tracing else "",
+                    project=setting("LANGSMITH_PROJECT", "Orqentra-AI"),
+                )
+            )
+        draft.empty()
+        turn["ordinary_text"] = automatic
+        thread.append(turn)
+        del thread[:-12]
+        stats["queries"] += 1
+        stats["agents"] += sum(e.startswith("Agent •") for e in turn["events"])
+        stats["tools"] += sum(" tool •" in e for e in turn["events"])
+        stats["documents"] += sum(e == "Document processed" for e in turn["events"])
+        stats["seconds"] += turn["seconds"]
+        stats["warnings"] += len(turn["warnings"])
+        st.rerun()
+if (thread or ss.pending) and (
+    q := st.chat_input(
+        "Ask Orqentra anything…", max_chars=6000, disabled=bool(ss.pending)
+    )
+):
+    choose(q)

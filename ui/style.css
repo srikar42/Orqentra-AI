@@ -1,0 +1,58 @@
+/* Workspace layout */
+.block-container{max-width:1100px;padding-top:4rem;padding-bottom:5.5rem}
+[data-testid="stSidebar"]{border-right:1px solid #e6e5f0}
+[data-testid="stSidebar"] .stButton button{justify-content:flex-start}
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]{border:1px dashed #bab7d4;border-radius:14px;background:#ffffffab}
+[data-testid="stSidebar"] details{border:1px solid #e2e1ef;background:#ffffff85;border-radius:12px}
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]{padding-top:1rem}
+.stButton button,.stDownloadButton button,[data-testid="stPopover"] button{border-radius:12px;transition:transform .2s,box-shadow .2s,border-color .2s}
+.stButton button:enabled:hover,.stDownloadButton button:hover{transform:translateY(-2px);box-shadow:0 6px 14px #40387812}
+.stButton button[kind="primary"]{background:linear-gradient(110deg,#5535c7,#7353e8);border:0;min-height:45px;font-weight:650;box-shadow:0 4px 10px #5134b022}
+.sr-brand{display:flex;align-items:center;font-size:24px;font-weight:770;letter-spacing:-1px;line-height:1.25;margin:0 0 8px}
+.sr-brand img{width:41px;margin-right:11px}
+.sr-brand span{color:#7148dc;margin-left:5px}
+.section-title,.kicker{text-transform:uppercase;font-size:11px;font-weight:700;letter-spacing:1.65px}
+.section-title{color:#696b84;margin-top:9px}
+.status-line,.status-line strong{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.status-line{font-size:14px;color:#62637c}
+.status-line strong{color:#353652;gap:9px;overflow-wrap:anywhere}
+.status-line i{width:8px;height:8px;border-radius:50%;background:#159677;box-shadow:0 0 0 4px #20ba8819}
+.status-line span:before{content:"/";margin-right:12px;color:#c4c2d5}
+[data-testid="stPopover"] button{font-size:14px;border:1px solid #e5e4ef}
+.sky{isolation:isolate;position:relative;overflow:hidden;background:radial-gradient(ellipse at 85% 100%,#4941a9 0%,transparent 53%),linear-gradient(120deg,#12142f,#1a1849 70%,#302261);border-radius:24px;margin-top:8px;color:white;animation:rise .55s ease-out both}
+.copy{position:relative;padding:clamp(32px,4.1vw,58px) clamp(24px,4vw,54px)}
+.sky h1{font-size:clamp(36px,3.65vw,56px);font-weight:720;letter-spacing:-.048em;line-height:1.08;color:white;padding:22px 0 16px}
+.sky h1 em{font-style:normal;color:#c0adff;background:linear-gradient(100deg,#c3afff,#8fdefe);background-clip:text;-webkit-text-fill-color:transparent}
+.sky .copy p{margin:0;color:#cdcee6;max-width:min(405px,57%);font-size:16px;line-height:1.55}
+.kicker{display:flex;gap:10px;align-items:center;color:#ded5ff;letter-spacing:2px}
+.kicker b{display:inline-block;width:14px;height:14px;background:#ad95ff;clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%);animation:twirl 7s ease-in-out infinite}
+.orbit,.mesh{position:absolute;pointer-events:none;z-index:-1}
+.orbit{width:46%;aspect-ratio:1;right:0;top:50%;transform:translateY(-50%);background:center / contain no-repeat var(--orb);animation:drift 10s ease-in-out infinite alternate}
+.mesh{inset:0;background:radial-gradient(#c3b7ff50 .75px,transparent 1px) 0 0 / 21px 21px;mask-image:linear-gradient(90deg,transparent 32%,black)}
+.samples{font-weight:680;letter-spacing:-.45px;font-size:20px;margin-top:12px}
+:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) button{height:132px;padding:17px 19px;align-items:flex-start;justify-content:center;flex-direction:column;gap:6px;background:#fff;border:1px solid #e4e4f0;box-shadow:0 4px 12px #21214506;position:relative;border-radius:17px;animation:rise .5s .06s ease-out backwards}
+:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) button p{font-size:17px;font-weight:660;letter-spacing:-.35px}
+:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) button:before{content:'↗';position:absolute;right:18px;top:13px;color:#8887a1;font-size:21px}
+:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) button:after{color:#68697f;font-size:13px;text-align:left}
+.st-key-demo_monitoring button:after{content:"Revenue trends and charts"}
+.st-key-demo_difference button:after{content:"Dates, budgets and changes"}
+.st-key-demo_forum button:after{content:"Tone and keywords"}
+.st-key-demo_monitoring{--ink:#6540d0;--tint:#eee8ff}
+.st-key-demo_difference{--ink:#12766f;--tint:#dcf6f1}
+.st-key-demo_forum{--ink:#ba552f;--tint:#ffede4}
+:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) [data-testid="stIconMaterial"]{background:var(--tint);color:var(--ink);border-radius:10px;padding:8px;font-size:21px}
+[data-testid="stChatInput"]{border-radius:18px;box-shadow:0 5px 22px #39267910;border:1px solid #d9d7ed;background:white}
+[data-testid="stChatInput"]:focus-within{box-shadow:0 0 0 3px #7041ff15;border-color:#8061dd}
+[data-testid="stChatMessage"]{border-radius:16px}
+.st-key-review{animation:rise .28s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes twirl{50%,100%{transform:rotate(180deg)}}
+@keyframes drift{from{transform:translateY(-51%) rotate(-6deg)}to{transform:translateY(-48%) rotate(9deg)}}
+@media(max-width:1100px){.sky h1{font-size:34px}.copy{padding:32px}.block-container{padding-inline:1.5rem}}
+@media(max-width:760px){.copy{padding:26px 21px}.sky .copy p{max-width:92%;font-size:14px}.sky h1{font-size:30px}.orbit{opacity:.35;right:-13%;width:65%}.block-container{padding-inline:1rem}.status-line{gap:7px;font-size:12px}.status-line span:before{margin-right:7px}:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) button{height:82px;padding:12px 16px;gap:2px;padding-left:66px}:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) [data-testid="stIconMaterial"]{position:absolute;left:15px;top:22px}}
+@media(prefers-reduced-motion:reduce){.orbit,.kicker b,.sky,.st-key-review,.stButton button,.stDownloadButton button{animation:none!important;transition:none!important;transform:none!important}.orbit{transform:translateY(-50%)!important}}
+.sky .copy h1{margin:0!important;padding:20px 0 14px!important}
+.sky .copy{padding-block:clamp(30px,3.3vw,48px)}
+:is(.st-key-demo_monitoring,.st-key-demo_difference,.st-key-demo_forum) button>div{justify-content:flex-start;width:auto}
+.st-key-welcome_input{margin-top:7px}
+@media(max-width:760px){.sky .copy{padding-block:24px}.sky .copy h1{padding:14px 0 10px!important}}
