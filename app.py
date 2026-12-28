@@ -144,11 +144,13 @@ with st.sidebar:
     )
     with st.expander("Model & tools", icon=":material/tune:", expanded=not (host_key or shared_key)):
         if using_demo:
-            st.caption("Public demo · No key needed. Use your own key for audio or live search.")
+            st.caption("Shared Gemini quota active. All AI features are available without a personal key.")
         if not host_key:
             if visitor:
-                st.caption("Your Gemini key is active for this session.")
+                st.caption("Using your own Gemini key for this session.")
                 st.button("Remove key", on_click=remove_key, width="stretch")
+                if shared_key:
+                    st.caption("Remove your key to return to the shared demo.")
             else:
                 st.caption(
                     "Optional. Use your own Gemini quota for AI features. "
@@ -239,7 +241,7 @@ with st.sidebar:
 thread = ss.threads[ss.active]
 left, right = st.columns([4, 1.4], vertical_alignment="center")
 with left:
-    label = f"Public demo · {model}" if using_demo else model
+    label = f"Public demo · {model}" if using_demo else (f"Your key · {model}" if visitor else model)
     status_line(label if online else "Tools only", local, mode)
 with right.popover("Session activity", icon=":material/monitoring:", width="stretch"):
     for name, value in [
@@ -297,7 +299,7 @@ def render(turn: dict, index: int):
 if not thread and not ss.pending:
     hero()
     if using_demo and online:
-        st.caption("Try Gemini without a key. Google processes your prompts and selected content. Use sample files and avoid personal information.")
+        st.caption("Start with shared Gemini access, or add your own key under Model & tools. Google processes your prompts and selected content. Avoid personal information.")
     with st.container():
         if question := st.chat_input(
             "Ask Orqentra anything…", max_chars=6000, key="welcome_input"
@@ -372,10 +374,6 @@ if items:
 
 if ss.pending:
     q, demo = ss.pending
-    demo_restricted = using_demo and online and (
-        mode == "audio" or wants_search(q, mode)
-        or any(KINDS.get(n.rsplit(".", 1)[-1].lower()) == "audio" for n, _ in items)
-    )
     # Only allow a single bounded text specialist without a review.
     direct_mode = mode
     if mode == "auto":
@@ -390,7 +388,6 @@ if ss.pending:
             direct_mode = "chat"
     automatic = (
         direct_mode in ("chat", "coding", "nlp")
-        and not demo_restricted
         and not (items or demo or tracing or urls(q) or wants_search(q, mode))
         and len(q) <= 1200
         and not re.search(
@@ -401,13 +398,12 @@ if ss.pending:
         )
     )
     confirmed = False
-    if demo_restricted:
-        ss.pending = None
-        st.info("For audio or live search, open Model & tools, add your own Gemini key and resubmit. The public demo can still analyze an article from a public HTTPS link.")
-    elif not automatic:
+    if not automatic:
         with st.container(border=True, key="review"):
             st.subheader("Review this request")
             st.text(q)
+            if online and shared_key:
+                st.caption("Using your own Gemini quota." if visitor else "Using the shared Gemini quota.")
             st.caption(
                 "Google Gemini may receive the question, recent chat, uploaded content and tool results. API usage can cost money. Avoid sensitive data."
                 if online
