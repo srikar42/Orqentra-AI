@@ -3,7 +3,7 @@
 **A multimodal assistant for documents, datasets, images, recordings and code**\
 Built by **Emmadi Srikar** · Python 3.12 · Streamlit · LangGraph · MCP
 
-Repository — 
+Repository — https://github.com/srikar42/Orqentra-AI
 Live app — _https://orqentra-ai-bdj6zzgmz9ssdhbptzfdhw.streamlit.app/
 ![Orqentra AI workspace](docs/workspace.png)
 
